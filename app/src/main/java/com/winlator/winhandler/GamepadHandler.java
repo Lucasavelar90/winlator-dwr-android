@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.winhandler;
 
 import android.content.Context;
@@ -25,7 +26,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public class GamepadHandler {
     public static final byte DINPUT_MAPPER_TYPE_STANDARD = 0;
@@ -40,7 +40,35 @@ public class GamepadHandler {
     private final ArrayList<ExternalController> connectedControllers = new ArrayList<>(GAMEPAD_MAX_COUNT);
     private GamepadPlayerConfig[] gamepadPlayerConfigs;
     private short[] gamepadModelIds;
-    private final AtomicBoolean sendingState = new AtomicBoolean();
+    // For Reloaded, expose a single stable device even across Android USB reconnects.
+    // The UI thread owns its input sources. Wine only reads the fixed slot identity.
+    private ControlsProfile sharedPad;
+    private GamepadState lastSent;
+
+    public void enableSharedGamepad() {
+        sharedPad = new ControlsProfile(winHandler.activity, -1);
+        sharedPad.setName("Xbox 360 Controller");
+        gamepadSlots[0] = sharedPad;
+        dinputMapperType = DINPUT_MAPPER_TYPE_XINPUT;
+        refreshConnectedControllers();
+    }
+
+    public void releaseSharedInputs() {
+        if (sharedPad == null) return;
+        ControlsProfile profile = winHandler.activity.getInputControlsView().getProfile();
+        GamepadState neutral = new GamepadState();
+        if (profile != null) profile.getGamepadState().copy(neutral);
+        for (ExternalController controller : connectedControllers) controller.resetState();
+        sendGamepadState(sharedPad);
+    }
+
+    private GamepadState sharedState() {
+        GamepadState state = new GamepadState();
+        ControlsProfile profile = winHandler.activity.getInputControlsView().getProfile();
+        if (profile != null) state.copy(profile.getGamepadState());
+        for (ExternalController controller : connectedControllers) state.merge(controller.getGamepadState());
+        return state;
+    }
 
     public static class GamepadModel {
         public final String name;
@@ -75,6 +103,11 @@ public class GamepadHandler {
             for (byte i = 0; i < GAMEPAD_MAX_COUNT; i++) {
                 gamepadPlayerConfigs[i] = new GamepadPlayerConfig(preferences.getString("gamepad_player"+i, ""));
             }
+        }
+
+        if (sharedPad != null) {
+            if (gamepadModelIds == null) gamepadModelIds = new short[]{0x045e, 0x028e};
+            return;
         }
 
         if (gamepadModelIds == null) {
@@ -118,13 +151,34 @@ public class GamepadHandler {
         }
 
         if (autoAssign) {
-            if (useVirtualGamepad) gamepadSlots[0] = profile;
             int index = 0;
+            boolean assignedVirtual = false;
             for (byte i = 0; i < GAMEPAD_MAX_COUNT; i++) {
                 if (gamepadSlots[i] != null) continue;
-                gamepadSlots[i] = index < connectedControllers.size() ? connectedControllers.get(index) : null;
-                index++;
+                if (index < connectedControllers.size()) {
+                    gamepadSlots[i] = connectedControllers.get(index++);
+                }
+                else if (useVirtualGamepad && !assignedVirtual) {
+                    gamepadSlots[i] = profile;
+                    assignedVirtual = true;
+                }
+                else {
+                    gamepadSlots[i] = null;
+                }
             }
+        }
+    }
+
+    public void refreshConnectedControllers() {
+        if (sharedPad != null) {
+            ExternalController.updateConnectedControllers(connectedControllers);
+            if (connectedControllers.isEmpty()) winHandler.activity.getInputControlsView().setUsingPhysicalPad(false);
+            sendGamepadState(sharedPad);
+            return;
+        }
+        updateGamepadSlots();
+        for (int port : gamepadClients) {
+            handleGetGamepadRequest(port);
         }
     }
 
@@ -222,16 +276,26 @@ public class GamepadHandler {
     }
 
     public void sendGamepadState(final GamepadSlot gamepadSlot) {
-        if (!winHandler.initReceived || gamepadClients.isEmpty() || sendingState.get()) return;
-        final byte slot = (byte)ArrayUtils.indexOf(gamepadSlots, gamepadSlot);
-        if (slot == ArrayUtils.INDEX_NOT_FOUND) return;
-        final GamepadState state = gamepadSlot.getGamepadState();
-        final ByteBuffer buffer = winHandler.sendData;
-        sendingState.set(true);
+        if (!winHandler.initReceived || gamepadClients.isEmpty()) return;
+        final byte slot;
+        final GamepadState state;
+        if (sharedPad != null) {
+            slot = 0;
+            state = sharedState();
+            if (lastSent != null && state.sameInput(lastSent)) return;
+            lastSent = state;
+        }
+        else {
+            slot = (byte)ArrayUtils.indexOf(gamepadSlots, gamepadSlot);
+            if (slot == ArrayUtils.INDEX_NOT_FOUND) return;
+            state = new GamepadState();
+            state.copy(gamepadSlot.getGamepadState());
+        }
 
+        // Capture the state before queuing. A pending motion must never swallow a button-up.
         for (final int port : gamepadClients) {
             winHandler.addAction(() -> {
-                sendingState.set(false);
+                final ByteBuffer buffer = winHandler.sendData;
                 buffer.rewind();
                 buffer.put(RequestCodes.GET_GAMEPAD_STATE);
                 buffer.put(slot);
@@ -274,9 +338,18 @@ public class GamepadHandler {
     protected boolean onGenericMotionEvent(MotionEvent event) {
         boolean handled = false;
         ExternalController controller = getConnectedControllerById(event.getDeviceId());
+        if (controller == null && ExternalController.isGameController(event.getDevice())) {
+            refreshConnectedControllers();
+            controller = getConnectedControllerById(event.getDeviceId());
+        }
         if (controller != null) {
             handled = controller.updateStateFromMotionEvent(event);
-            if (handled) sendGamepadState(controller);
+            if (handled) {
+                if (sharedPad != null && controller.hasActiveInput()) {
+                    winHandler.activity.getInputControlsView().setUsingPhysicalPad(true);
+                }
+                sendGamepadState(controller);
+            }
         }
         return handled;
     }
@@ -284,6 +357,10 @@ public class GamepadHandler {
     protected boolean onKeyEvent(KeyEvent event) {
         boolean handled = false;
         ExternalController controller = getConnectedControllerById(event.getDeviceId());
+        if (controller == null && ExternalController.isGameController(event.getDevice())) {
+            refreshConnectedControllers();
+            controller = getConnectedControllerById(event.getDeviceId());
+        }
         if (controller != null && event.getRepeatCount() == 0) {
             int action = event.getAction();
 
@@ -294,7 +371,12 @@ public class GamepadHandler {
                 handled = controller.updateStateFromKeyEvent(event);
             }
 
-            if (handled) sendGamepadState(controller);
+            if (handled) {
+                if (sharedPad != null && controller.hasActiveInput()) {
+                    winHandler.activity.getInputControlsView().setUsingPhysicalPad(true);
+                }
+                sendGamepadState(controller);
+            }
         }
         return handled;
     }

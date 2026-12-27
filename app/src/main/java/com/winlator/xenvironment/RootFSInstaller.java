@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.xenvironment;
 
 import android.content.Context;
@@ -45,6 +46,10 @@ public abstract class RootFSInstaller {
     }
 
     public static void install(final MainActivity activity) {
+        install(activity, null);
+    }
+
+    public static void install(final MainActivity activity, final Runnable onComplete) {
         AppUtils.keepScreenOn(activity);
         RootFS rootFS = RootFS.find(activity);
         final File rootDir = rootFS.getRootDir();
@@ -74,12 +79,22 @@ public abstract class RootFSInstaller {
             else AppUtils.showToast(activity, R.string.unable_to_install_system_files);
 
             dialog.closeOnUiThread();
+            if (success && onComplete != null) activity.runOnUiThread(onComplete);
         });
     }
 
     public static void installIfNeeded(final MainActivity activity) {
+        installIfNeeded(activity, null);
+    }
+
+    public static void installIfNeeded(final MainActivity activity, final Runnable onReady) {
         RootFS rootFS = RootFS.find(activity);
-        if (!rootFS.isValid() || rootFS.getVersion() < LATEST_VERSION) install(activity);
+        if (!rootFS.isValid() || rootFS.getVersion() < LATEST_VERSION) {
+            install(activity, onReady);
+        }
+        else if (onReady != null) {
+            onReady.run();
+        }
     }
 
     private static void clearOptDir(File optDir) {

@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.widget;
 
 import android.content.Context;
@@ -60,6 +61,13 @@ public class InputControlsView extends View {
     private Timer mouseMoveTimer;
     private final PointF mouseMoveOffset = new PointF();
     private boolean showTouchscreenControls = true;
+    private boolean usingPhysicalPad;
+
+    public void setUsingPhysicalPad(boolean active) {
+        if (usingPhysicalPad == active) return;
+        usingPhysicalPad = active;
+        invalidate();
+    }
 
     public InputControlsView(Context context) {
         super(context);
@@ -112,7 +120,7 @@ public class InputControlsView extends View {
             if (!profile.isElementsLoaded()) profile.loadElements(this);
             List<ControlElement> elements = profile.getElements();
             if (touchpadView != null && elements.isEmpty()) touchpadView.setPointerButtonRightEnabled(true);
-            if (showTouchscreenControls) for (ControlElement element : elements) element.draw(canvas);
+            if (showTouchscreenControls && !usingPhysicalPad) for (ControlElement element : elements) element.draw(canvas);
         }
 
         super.onDraw(canvas);
@@ -221,6 +229,7 @@ public class InputControlsView extends View {
 
     public void setShowTouchscreenControls(boolean showTouchscreenControls) {
         this.showTouchscreenControls = showTouchscreenControls;
+        setUsingPhysicalPad(false);
     }
 
     private synchronized ControlElement intersectElement(float x, float y) {
@@ -369,6 +378,7 @@ public class InputControlsView extends View {
         }
 
         if (!editMode && profile != null) {
+            setUsingPhysicalPad(false);
             int actionIndex = event.getActionIndex();
             int pointerId = event.getPointerId(actionIndex);
             int actionMasked = event.getActionMasked();
@@ -404,9 +414,16 @@ public class InputControlsView extends View {
                     }
                     break;
                 }
+                case MotionEvent.ACTION_CANCEL:
+                    for (int i = 0; i < event.getPointerCount(); i++) {
+                        for (ControlElement element : profile.getElements()) {
+                            element.handleTouchUp(event.getPointerId(i), event.getX(i), event.getY(i));
+                        }
+                    }
+                    touchpadView.onTouchEvent(event);
+                    break;
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_POINTER_UP:
-                case MotionEvent.ACTION_CANCEL: {
+                case MotionEvent.ACTION_POINTER_UP: {
                     float x = event.getX(actionIndex);
                     float y = event.getY(actionIndex);
                     for (ControlElement element : profile.getElements()) if (element.handleTouchUp(pointerId, x, y)) handled = true;

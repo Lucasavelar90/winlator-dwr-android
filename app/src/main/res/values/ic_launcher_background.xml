@@ -1,4 +1,2 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="ic_launcher_background">#FFFFFF</color>
-</resources>
+<!-- Modified for DWR Runner on 2026-12-27. See CHANGES.md. -->
+<resources><color name="ic_launcher_background">#000143</color></resources>

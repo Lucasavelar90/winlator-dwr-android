@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator;
 
 import android.app.Activity;
@@ -8,7 +9,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -48,6 +52,7 @@ import com.winlator.core.AppUtils;
 import com.winlator.core.DefaultVersion;
 import com.winlator.core.EnvVars;
 import com.winlator.core.FileUtils;
+import com.winlator.core.ReloadedLauncher;
 import com.winlator.core.GeneralComponents;
 import com.winlator.core.KeyValueSet;
 import com.winlator.core.LocaleHelper;
@@ -136,6 +141,33 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     public int frameRatingWindowId = -1;
     private Win32AppWorkarounds win32AppWorkarounds;
     private String screenEffectProfile;
+    private boolean isReloaded() {
+        return shortcut != null ? ReloadedLauncher.GAME_EXE_NAME.equalsIgnoreCase(shortcut.wmClass)
+                : getIntent().hasExtra("exec_path") && ReloadedLauncher.GAME_EXE_NAME.equalsIgnoreCase(
+                        FileUtils.getName(getIntent().getStringExtra("exec_path")));
+    }
+
+    private InputManager inputManager;
+    private final InputManager.InputDeviceListener inputDeviceListener = new InputManager.InputDeviceListener() {
+        @Override
+        public void onInputDeviceAdded(int deviceId) {
+            onExternalControllersChanged();
+        }
+
+        @Override
+        public void onInputDeviceRemoved(int deviceId) {
+            onExternalControllersChanged();
+        }
+
+        @Override
+        public void onInputDeviceChanged(int deviceId) {
+            onExternalControllersChanged();
+        }
+    };
+
+    private void onExternalControllersChanged() {
+        winHandler.gamepadHandler.refreshConnectedControllers();
+    }
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -266,6 +298,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
         });
 
         setupUI();
+        if (isReloaded()) winHandler.gamepadHandler.enableSharedGamepad();
+
+        inputManager = (InputManager)getSystemService(Context.INPUT_SERVICE);
+        if (inputManager != null) {
+            inputManager.registerInputDeviceListener(inputDeviceListener, new Handler(Looper.getMainLooper()));
+        }
 
         Executors.newSingleThreadExecutor().execute(() -> {
             if (!isGenerateWineprefix()) {
@@ -325,6 +363,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public void onPause() {
+        winHandler.gamepadHandler.releaseSharedInputs();
         ForegroundService.onPauseSession(this);
         super.onPause();
         if (environment != null && !isInPictureInPictureMode()) {
@@ -341,6 +380,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     protected void onDestroy() {
+        if (inputManager != null) inputManager.unregisterInputDeviceListener(inputDeviceListener);
         winHandler.stop();
         if (environment != null) environment.stopEnvironmentComponents();
         ForegroundService.stopSession(this);
@@ -516,6 +556,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
             envVars.putAll(container.getEnvVars());
             if (shortcut != null) envVars.putAll(shortcut.getExtra("envVars"));
+            if (isReloaded()) {
+                // Use Wine's XInput device instead of SDL's competing raw HID paths.
+                envVars.put("SDL_JOYSTICK_HIDAPI", "0");
+                envVars.put("SDL_JOYSTICK_RAWINPUT", "0");
+                envVars.put("SDL_XINPUT_ENABLED", "1");
+            }
             if (!envVars.has("WINEESYNC")) envVars.put("WINEESYNC", "1");
 
             guestProgramLauncherComponent.setBox64Preset(shortcut != null ? shortcut.getExtra("box64Preset", container.getBox64Preset()) : container.getBox64Preset());
@@ -621,11 +667,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             rootView.addView(frameRating);
         }
 
-        if (shortcut != null) {
-            String controlsProfile = shortcut.getExtra("controlsProfile");
+        if (shortcut != null || isReloaded()) {
+            String controlsProfile = shortcut != null ? shortcut.getExtra("controlsProfile") : "";
+            if (controlsProfile.isEmpty() && isReloaded()) controlsProfile = ReloadedLauncher.VIRTUAL_GAMEPAD_PROFILE_ID;
             if (!controlsProfile.isEmpty()) {
                 ControlsProfile profile = inputControlsManager.getProfile(Integer.parseInt(controlsProfile));
-                if (profile != null) showInputControls(profile);
+                if (profile != null) {
+                    showInputControls(profile);
+                }
             }
         }
 
@@ -690,6 +739,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void showInputControls(ControlsProfile profile) {
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.requestFocus();
+        winHandler.gamepadHandler.releaseSharedInputs();
         inputControlsView.setProfile(profile);
 
         touchpadView.setSensitivity(profile.getCursorSpeed() * globalCursorSpeed);
@@ -704,6 +754,7 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
     private void hideInputControls() {
         inputControlsView.setShowTouchscreenControls(true);
         inputControlsView.setVisibility(View.GONE);
+        winHandler.gamepadHandler.releaseSharedInputs();
         inputControlsView.setProfile(null);
 
         touchpadView.setSensitivity(globalCursorSpeed);
@@ -794,13 +845,14 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent event) {
-        return !winHandler.onGenericMotionEvent(event) && !touchpadView.onExternalMouseEvent(event) && super.dispatchGenericMotionEvent(event);
+        return winHandler.onGenericMotionEvent(event) || touchpadView.onExternalMouseEvent(event) || super.dispatchGenericMotionEvent(event);
     }
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        return (!inputControlsView.onKeyEvent(event) && !winHandler.onKeyEvent(event) && xServer.keyboard.onKeyEvent(event)) ||
-               (!ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event));
+        if (inputControlsView.onKeyEvent(event) || winHandler.onKeyEvent(event)) return true;
+        if (!ExternalController.isGameController(event.getDevice()) && xServer.keyboard.onKeyEvent(event)) return true;
+        return !ExternalController.isGameController(event.getDevice()) && super.dispatchKeyEvent(event);
     }
 
     public InputControlsView getInputControlsView() {
@@ -984,6 +1036,12 @@ public class XServerDisplayActivity extends AppCompatActivity implements Navigat
             if ((dotIndex = filename.lastIndexOf(".")) != -1 && (spaceIndex = filename.indexOf(" ", dotIndex)) != -1) {
                 execArgs = filename.substring(spaceIndex+1)+execArgs;
                 filename = filename.substring(0, spaceIndex);
+            }
+            if (isReloaded() && ReloadedLauncher.GAME_EXE_NAME.equalsIgnoreCase(filename)) {
+                // Wait for Wine's player 1 before SDL takes its first device snapshot.
+                File launcher = new File(container.getRootDir(), ".wine/drive_c/dwstart.exe");
+                FileUtils.copy(this, "dwstart.exe", launcher);
+                if (launcher.length() > 0) filename = "C:\\dwstart.exe";
             }
             cmdArgs = "/dir "+StringUtils.escapeDOSPath(execDir)+" \""+filename+"\""+execArgs;
         }

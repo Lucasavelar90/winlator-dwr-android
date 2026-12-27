@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.inputcontrols;
 
 import android.view.InputDevice;
@@ -37,6 +38,22 @@ public class ExternalController implements GamepadSlot {
     private final GamepadState state = new GamepadState();
     private GamepadVibration vibration;
     private boolean processTriggerButtonOnMotionEvent = true;
+    private final boolean[] keyDpad = new boolean[4];
+    private final boolean[] hatDpad = new boolean[4];
+
+    public void resetState() {
+        state.copy(new GamepadState());
+        java.util.Arrays.fill(keyDpad, false);
+        java.util.Arrays.fill(hatDpad, false);
+        processTriggerButtonOnMotionEvent = true;
+    }
+
+    public boolean hasActiveInput() {
+        return state.buttons != 0 || state.getPovHat() != -1 ||
+                Math.abs(state.thumbLX) > 0.2f || Math.abs(state.thumbLY) > 0.2f ||
+                Math.abs(state.thumbRX) > 0.2f || Math.abs(state.thumbRY) > 0.2f ||
+                state.triggerL > 0.2f || state.triggerR > 0.2f;
+    }
 
     @Override
     public String getName() {
@@ -165,10 +182,11 @@ public class ExternalController implements GamepadSlot {
             float axisX = getCenteredAxis(event, MotionEvent.AXIS_HAT_X, historyPos);
             float axisY = getCenteredAxis(event, MotionEvent.AXIS_HAT_Y, historyPos);
 
-            state.dpad[0] = axisY == -1.0f && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[1] = axisX ==  1.0f && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[2] = axisY ==  1.0f && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-            state.dpad[3] = axisX == -1.0f && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
+            hatDpad[0] = axisY <= -0.5f;
+            hatDpad[1] = axisX >=  0.5f;
+            hatDpad[2] = axisY >=  0.5f;
+            hatDpad[3] = axisX <= -0.5f;
+            for (int i = 0; i < 4; i++) state.dpad[i] = keyDpad[i] || hatDpad[i];
         }
     }
 
@@ -198,21 +216,17 @@ public class ExternalController implements GamepadSlot {
             return true;
         }
 
+        int direction;
         switch (keyCode) {
-            case KeyEvent.KEYCODE_DPAD_UP:
-                state.dpad[0] = pressed && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-                return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                state.dpad[1] = pressed && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
-                return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                state.dpad[2] = pressed && Math.abs(state.thumbLY) < ControlElement.STICK_DEAD_ZONE;
-                return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                state.dpad[3] = pressed && Math.abs(state.thumbLX) < ControlElement.STICK_DEAD_ZONE;
-                return true;
+            case KeyEvent.KEYCODE_DPAD_UP: direction = 0; break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: direction = 1; break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: direction = 2; break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: direction = 3; break;
+            default: return false;
         }
-        return false;
+        keyDpad[direction] = pressed;
+        state.dpad[direction] = pressed || hatDpad[direction];
+        return true;
     }
 
     public static ArrayList<ExternalController> getControllers() {
@@ -285,11 +299,13 @@ public class ExternalController implements GamepadSlot {
     public static float getCenteredAxis(MotionEvent event, int axis, int historyPos) {
         if (axis == MotionEvent.AXIS_HAT_X || axis == MotionEvent.AXIS_HAT_Y) {
             float value = event.getAxisValue(axis);
-            if (Math.abs(value) == 1.0f) return value;
+            if (Math.abs(value) >= 0.5f) return Math.signum(value);
         }
         else {
             InputDevice device = event.getDevice();
+            if (device == null) return 0;
             InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
+            if (range == null) range = device.getMotionRange(axis);
             if (range != null) {
                 float flat = range.getFlat();
                 float value = historyPos < 0 ? event.getAxisValue(axis) : event.getHistoricalAxisValue(axis, historyPos);

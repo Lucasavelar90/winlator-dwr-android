@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.core;
 
 import android.content.Context;
@@ -110,7 +111,9 @@ public abstract class TarCompressorUtils {
 
     public static boolean extract(Type type, Context context, String assetFile, File destination, OnExtractFileListener onExtractFileListener) {
         try {
-            return extract(type, context.getAssets().open(assetFile), destination, onExtractFileListener);
+            boolean runtime = assetFile.equals("rootfs.tzst") || assetFile.equals("rootfs_patches.tzst")
+                    || assetFile.startsWith("box64/") || assetFile.startsWith("graphics_driver/");
+            return extract(type, context.getAssets().open(assetFile), destination, onExtractFileListener, runtime);
         }
         catch (IOException e) {
             return false;
@@ -124,7 +127,7 @@ public abstract class TarCompressorUtils {
     public static boolean extract(Type type, Context context, Uri source, File destination, OnExtractFileListener onExtractFileListener) {
         if (source == null) return false;
         try {
-            return extract(type, context.getContentResolver().openInputStream(source), destination, onExtractFileListener);
+            return extract(type, context.getContentResolver().openInputStream(source), destination, onExtractFileListener, false);
         }
         catch (FileNotFoundException e) {
             return false;
@@ -138,15 +141,16 @@ public abstract class TarCompressorUtils {
     public static boolean extract(Type type, File source, File destination, OnExtractFileListener onExtractFileListener) {
         if (source == null || !source.isFile()) return false;
         try {
-            return extract(type, new BufferedInputStream(new FileInputStream(source), StreamUtils.BUFFER_SIZE), destination, onExtractFileListener);
+            return extract(type, new BufferedInputStream(new FileInputStream(source), StreamUtils.BUFFER_SIZE), destination, onExtractFileListener, false);
         }
         catch (FileNotFoundException e) {
             return false;
         }
     }
 
-    private static boolean extract(Type type, InputStream source, File destination, OnExtractFileListener onExtractFileListener) {
+    private static boolean extract(Type type, InputStream source, File destination, OnExtractFileListener onExtractFileListener, boolean runtime) {
         if (source == null) return false;
+        byte[] runtimeBuffer = runtime ? new byte[StreamUtils.BUFFER_SIZE] : null;
         try (InputStream inStream = getCompressorInputStream(type, source);
              ArchiveInputStream tar = new TarArchiveInputStream(inStream)) {
             TarArchiveEntry entry;
@@ -164,11 +168,12 @@ public abstract class TarCompressorUtils {
                 }
                 else {
                     if (entry.isSymbolicLink()) {
-                        FileUtils.symlink(entry.getLinkName(), file.getAbsolutePath());
+                        FileUtils.symlink(runtime ? entry.getLinkName().replace(RuntimePaths.ORIGINAL, RuntimePaths.LOCAL) : entry.getLinkName(), file.getAbsolutePath());
                     }
                     else {
                         try (BufferedOutputStream outStream = new BufferedOutputStream(new FileOutputStream(file), StreamUtils.BUFFER_SIZE)) {
-                            if (!StreamUtils.copy(tar, outStream)) return false;
+                            if (runtime) RuntimePaths.copy(tar, outStream, runtimeBuffer);
+                            else if (!StreamUtils.copy(tar, outStream)) return false;
                         }
                     }
                 }

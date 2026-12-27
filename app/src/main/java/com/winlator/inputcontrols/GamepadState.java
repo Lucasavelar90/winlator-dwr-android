@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.inputcontrols;
 
 public class GamepadState {
@@ -47,6 +48,29 @@ public class GamepadState {
 
     public byte getDPadY() {
         return (byte)(dpad[0] ? -1 : (dpad[2] ? 1 : 0));
+    }
+
+    // Buttons can be held on either device. Keep both coordinates of a stick together.
+    public void merge(GamepadState other) {
+        buttons |= other.buttons;
+        for (int i = 0; i < dpad.length; i++) dpad[i] |= other.dpad[i];
+        triggerL = Math.max(triggerL, other.triggerL);
+        triggerR = Math.max(triggerR, other.triggerR);
+        if (other.thumbLX * other.thumbLX + other.thumbLY * other.thumbLY > thumbLX * thumbLX + thumbLY * thumbLY) {
+            thumbLX = other.thumbLX;
+            thumbLY = other.thumbLY;
+        }
+        if (other.thumbRX * other.thumbRX + other.thumbRY * other.thumbRY > thumbRX * thumbRX + thumbRY * thumbRY) {
+            thumbRX = other.thumbRX;
+            thumbRY = other.thumbRY;
+        }
+    }
+
+    public boolean sameInput(GamepadState other) {
+        return buttons == other.buttons && getPovHat() == other.getPovHat() &&
+                thumbLX == other.thumbLX && thumbLY == other.thumbLY &&
+                thumbRX == other.thumbRX && thumbRY == other.thumbRY &&
+                triggerL == other.triggerL && triggerR == other.triggerR;
     }
 
     public void copy(GamepadState other) {

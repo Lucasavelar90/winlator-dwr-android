@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator;
 
 import android.Manifest;
@@ -30,6 +31,7 @@ import com.winlator.core.AppUtils;
 import com.winlator.core.Callback;
 import com.winlator.core.LocaleHelper;
 import com.winlator.core.PreloaderDialog;
+import com.winlator.core.ReloadedLauncher;
 import com.winlator.xenvironment.RootFSInstaller;
 
 public class MainActivity extends AppCompatActivity implements NavigationView.OnNavigationItemSelectedListener {
@@ -72,20 +74,34 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
             navigationView.setCheckedItem(R.id.menu_item_input_controls);
         }
         else {
-            boolean showShortcutsFirst = preferences.getBoolean("show_shortcuts_first", false);
+            boolean showShortcutsFirst = preferences.getBoolean("show_shortcuts_first", true);
             int selectedMenuItemId = intent.getIntExtra("selected_menu_item_id", 0);
             int menuItemId = selectedMenuItemId > 0 ? selectedMenuItemId : (showShortcutsFirst ? R.id.menu_item_shortcuts : R.id.menu_item_containers);
 
             actionBar.setHomeAsUpIndicator(R.drawable.icon_action_bar_menu);
             onNavigationItemSelected(navigationView.getMenu().findItem(menuItemId));
             navigationView.setCheckedItem(menuItemId);
-            if (!requestAppPermissions()) RootFSInstaller.installIfNeeded(this);
 
-            int containerId = intent.getIntExtra("container_id", 0);
-            String startPath = intent.getStringExtra("start_path");
-            if (containerId > 0 && startPath != null) {
+            int containerId = getIntent().getIntExtra("container_id", 0);
+            String startPath = getIntent().getStringExtra("start_path");
+            final boolean hasDirectStartPath = containerId > 0 && startPath != null;
+            final Runnable onRootFSReady = hasDirectStartPath ? null : () -> ReloadedLauncher.onRootFSReady(this);
+
+            if (!requestAppPermissions()) RootFSInstaller.installIfNeeded(this, onRootFSReady);
+
+            if (hasDirectStartPath) {
                 showFragment(new ContainerFileManagerFragment(containerId, startPath));
             }
+        }
+    }
+
+    public void refreshHomeFragment() {
+        if (isFinishing() || isDestroyed()) return;
+        if (currentFragment instanceof ShortcutsFragment) {
+            showFragment(new ShortcutsFragment());
+        }
+        else if (currentFragment instanceof ContainersFragment) {
+            showFragment(new ContainersFragment());
         }
     }
 
@@ -99,7 +115,10 @@ public class MainActivity extends AppCompatActivity implements NavigationView.On
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == PERMISSION_WRITE_EXTERNAL_STORAGE_REQUEST_CODE) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                RootFSInstaller.installIfNeeded(this);
+                int containerId = getIntent().getIntExtra("container_id", 0);
+                String startPath = getIntent().getStringExtra("start_path");
+                final boolean hasDirectStartPath = containerId > 0 && startPath != null;
+                RootFSInstaller.installIfNeeded(this, hasDirectStartPath ? null : () -> ReloadedLauncher.onRootFSReady(this));
             }
             else finish();
         }

@@ -13,3 +13,13 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Keep generated packages and signing material private.
+*.apk
+*.aab
+*.idsig
+*.p12
+*.jks
+*.keystore
+*.dpapi
+keystore.properties
+.env

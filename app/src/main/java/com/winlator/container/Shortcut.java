@@ -1,3 +1,4 @@
+// Modified for DWR Runner on 2026-12-27. See CHANGES.md.
 package com.winlator.container;
 
 import android.graphics.Bitmap;
@@ -89,6 +90,10 @@ public class Shortcut {
             String path = !execArgs.isEmpty() ? StringUtils.unescapeDOSPath(execArgs.substring(execArgs.lastIndexOf("wine ") + 4)) : "";
             index = path.indexOf("start.exe ");
             if (index != -1) path = path.substring(index+10);
+            if (extraData.has("execDosPath")) {
+                String explicitDosPath = extraData.optString("execDosPath", "");
+                if (!explicitDosPath.isEmpty()) path = explicitDosPath;
+            }
 
             this.path = path;
             Container.checkObsoleteOrMissingProperties(extraData);

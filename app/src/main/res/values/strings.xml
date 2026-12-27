@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Modified for DWR Runner on 2026-12-27. See CHANGES.md. -->
 <resources>
-    <string name="app_name">Winlator</string>
+    <string name="app_name">DWR Runner</string>
     <string name="run">Run</string>
     <string name="edit">Edit</string>
     <string name="remove">Remove</string>

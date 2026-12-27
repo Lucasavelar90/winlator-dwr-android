@@ -1,0 +1,14 @@
+DWR Runner | 2026-12-27
+Unofficial Android launcher and Winlator fork by Lucasavelar90.
+Based on Winlator by BrunoSX and contributors, revision 94a5a4ee02a775705d421fa45f05110baf4bcf0d.
+https://github.com/brunodev85/winlator-app
+
+Winlator and the changes to its code are distributed under GNU LGPL 2.1.
+The license is included alongside this notice. Source and build instructions for this version:
+https://github.com/Lucasavelar90/winlator-dwr-android/tree/v11.3-dwr.1
+
+Changes include the launcher, container setup, controller routing, runtime path relocation,
+XInput readiness helper, separate package ID and new launcher artwork. See CHANGES.md.
+Bundled third-party components retain their respective licenses and copyright notices.
+See the repository for component credits. No endorsement by Winlator, Digibaguette or Bandai Namco.
+Digimon World: Reloaded and the original PlayStation game must be obtained separately.
