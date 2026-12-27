@@ -10,4 +10,4 @@ Derived from [brunodev85/winlator-app at 94a5a4e](https://github.com/brunodev85/
 - Gradle, manifest, FileUtils, AppUtils, native headers, RuntimePaths and TarCompressorUtils isolate the package as io.dwrplayer. Only bundled runtime extraction relocates fixed-length paths.
 - Replaced launcher resources, app labels and documentation. Added build instructions, licensing notices and host checks.
 
-The separate package creates its own container. Existing Winlator saves are not migrated. The development build was tested on a Galaxy S25 Ultra. The release APK still needs device validation.
+The separate package creates its own container. Existing Winlator saves are not migrated. A player confirmed normal gameplay with a GameSir X5s on a Galaxy S25 Ultra using the development build. The separate-package beta APK has yet to be tested on a phone.

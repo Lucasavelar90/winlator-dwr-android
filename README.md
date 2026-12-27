@@ -36,7 +36,9 @@ Download/
 
 ## Compatibility
 
-The reference configuration used a Galaxy S25 Ultra (Adreno 830), Reloaded 1.4.8 and Winlator 11.3. The development build passed on-device menu and intro tests with touch and an emulated USB gamepad. The separate-package beta passed build and host-side checks. **Device testing of this beta and physical controller coverage are pending.** Different GPUs and Android versions may behave differently.
+**GameSir X5s confirmed working during gameplay on a Galaxy S25 Ultra.** The player used the development build with Reloaded 1.4.8 and Winlator 11.3 on the Adreno 830. Touch and simulated USB input also worked in the menus and during the intro.
+
+The public beta uses a separate Android package (`io.dwrplayer`). It passed host-side checks and has yet to be tested on a phone.
 
 For a bug report, include the device model, Android version, GPU, game version, controller mode and steps to reproduce. Remove personal paths and identifiers from logs.
 

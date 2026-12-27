@@ -32,7 +32,9 @@ O APK não contém o mod nem o jogo original. Use apenas arquivos confiáveis. A
 
 ## O que foi testado
 
-A versão de desenvolvimento rodou em um Galaxy S25 Ultra com Adreno 830 e Reloaded 1.4.8. O toque e um controle USB simulado passaram pelos testes de menu e introdução. A beta pública tem identificador próprio e passou por testes no computador. Falta validar essa compilação em aparelhos reais e testar modelos de controle físico.
+**GameSir X5s confirmado em partida no Galaxy S25 Ultra.** O jogador relatou que o controle físico funciona normalmente na versão de desenvolvimento, com o Reloaded 1.4.8 e o Winlator 11.3 na GPU Adreno 830. O toque e o controle USB simulado também funcionaram nos menus e na introdução.
+
+A beta pública usa um pacote Android separado (`io.dwrplayer`). Essa compilação passou nos testes no computador e ainda precisa ser testada em um celular.
 
 Para relatar um problema, informe aparelho, GPU, versão do Android, versão do jogo, modo do controle e passos para reproduzir. Remova dados pessoais dos registros. Não envie ROMs, arquivos do jogo ou saves.
 
